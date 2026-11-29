@@ -1,0 +1,26 @@
+# Signing material and secrets — never commit
+**/*.jks
+**/*.keystore
+**/*.key
+keystore/
+local.properties
+*.pem
+*.p12
+
+# Build outputs and packages
+build-tmp/
+**/build-tmp/
+out/
+**/out/
+*.apk
+*.ap_
+*.idsig
+*.dex
+*.class
+
+# Tooling / editor
+.gradle/
+.idea/
+*.iml
+.DS_Store
+*~

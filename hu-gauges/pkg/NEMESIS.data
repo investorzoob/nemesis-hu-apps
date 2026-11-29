@@ -1,0 +1,20 @@
+[nemesis]
+version=1.2
+id=nathan.headunit-gauges
+name=HU Gauges
+type=application
+package-version=0.10
+favicon=favicon.png
+short-desc="Gauges, logging, timer and dyno from the car's own data, no OBD"
+detailed-desc="G70 analog-cluster and OBD Gauges JB4-style dials, Street/G70 OEM/Drag/Cruise/OEM+ layouts, optional HMG-API app-menu tile and star key, touch lock, graph, logs, timer, dyno and self-test. Head-unit signals only; no CAN writes."
+os=any
+models=any
+depends=""
+preuninstall=scripts/preun.sh
+
+[app.0]
+kind=apk
+path=app/HUGauges.apk
+package=com.nathan.hugauges
+component=com.nathan.hugauges/.MainActivity
+uid=root

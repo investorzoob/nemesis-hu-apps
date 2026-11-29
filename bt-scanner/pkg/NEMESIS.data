@@ -1,0 +1,20 @@
+[nemesis]
+version=1.2
+id=nathan.bt-scanner
+name=BT Scanner
+favicon=favicon.png
+type=application
+package-version=0.1
+short-desc="Probes classic, BLE, SPP and GATT on the Gen5W head unit"
+detailed-desc="Adapter info, paired list, classic discovery, startLeScan and BluetoothLeScanner, plus SPP (MX+/ELM327 ATZ/ATI/ATRV) and GATT tests. Exports a timestamped log to a file and to a USB stick."
+os=any
+models=any
+depends=""
+preuninstall=scripts/preun.sh
+
+[app.0]
+kind=apk
+path=app/BtScanner.apk
+package=com.nathan.btscanner
+component=com.nathan.btscanner/.MainActivity
+uid=root
