@@ -38,8 +38,10 @@ public final class MainActivity extends Activity {
     private BleScan18 ble18;
     private Object ble21; // BleScan21, only constructed if the class exists
     private Pairing pairing;
-    private EditText pinField;
-    private TextView adapterView, pairedView, foundView, logView, phaseView;
+    private WifiAp wifiAp;
+    private EditText pinField, ssidField, passField;
+    private TextView adapterView, pairedView, foundView, logView, phaseView, apStatus;
+    private AlertDialog passkeyDialog;
     private LinearLayout pairedBox, foundBox;
     private ScrollView logScroll;
     private final Map<String, BluetoothDevice> known = new LinkedHashMap<String, BluetoothDevice>();
@@ -56,11 +58,20 @@ public final class MainActivity extends Activity {
         ble18 = new BleScan18(this);
         pairing = new Pairing(this);
         pairing.setListener(pairingListener());
+        wifiAp = new WifiAp(this);
+        wifiAp.setListener(wifiListener());
         setContentView(build());
         pairing.start();
-        log.add("BT Scanner 0.2 started");
+        wifiAp.start();
+        log.add("BT Scanner 0.3 started");
         log.add("API " + Build.VERSION.SDK_INT + "  " + Build.MANUFACTURER + " " + Build.MODEL);
+        log.add("=== Process / privileges ===");
+        for (String line : Privilege.report(this).split("\n")) if (line.length() > 0) log.add(line);
+        log.add("=== Wi-Fi / AP (short) ===");
+        log.add(wifiAp.shortStatus());
+        if (apStatus != null) apStatus.setText(wifiAp.shortStatus());
         refreshAdapter(true);
+        refreshLog();
     }
 
     @Override protected void onDestroy() {
@@ -68,6 +79,8 @@ public final class MainActivity extends Activity {
         try { if (ble18 != null) ble18.stop(ble18Listener()); } catch (Throwable ignored) { }
         stopBle21();
         try { if (pairing != null) pairing.stop(); } catch (Throwable ignored) { }
+        try { if (wifiAp != null) wifiAp.stop(); } catch (Throwable ignored) { }
+        dismissPasskey();
         super.onDestroy();
     }
 
@@ -82,7 +95,7 @@ public final class MainActivity extends Activity {
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = text(22, ACCENT, "BT Scanner 0.2");
+        TextView title = text(22, ACCENT, "BT Scanner 0.3");
         title.setTypeface(Typeface.DEFAULT_BOLD);
         top.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         phaseView = text(16, WARN, "");
@@ -133,6 +146,45 @@ public final class MainActivity extends Activity {
         pinHint.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         pinRow.addView(pinHint);
         root.addView(pinRow);
+
+        LinearLayout apRow = new LinearLayout(this);
+        apRow.setOrientation(LinearLayout.HORIZONTAL);
+        apRow.setGravity(Gravity.CENTER_VERTICAL);
+        apRow.setPadding(0, 0, 0, dp(2));
+        TextView apLabel = text(16, Color.WHITE, "Hotspot");
+        apLabel.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        apLabel.setPadding(0, 0, dp(10), 0);
+        apRow.addView(apLabel);
+        ssidField = field(WifiAp.DEFAULT_SSID, "SSID", InputType.TYPE_CLASS_TEXT);
+        apRow.addView(ssidField, new LinearLayout.LayoutParams(dp(200), ViewGroup.LayoutParams.WRAP_CONTENT));
+        passField = field(WifiAp.DEFAULT_PASS, "password (8+ or empty)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        LinearLayout.LayoutParams passLp = new LinearLayout.LayoutParams(dp(220), ViewGroup.LayoutParams.WRAP_CONTENT);
+        passLp.leftMargin = dp(8);
+        apRow.addView(passField, passLp);
+        Button startAp = button("Start AP", new View.OnClickListener() {
+            public void onClick(View v) {
+                wifiAp.setEnabled(ssidField.getText().toString(), passField.getText().toString(), true);
+                phase("Starting hotspot…");
+            }
+        });
+        Button stopAp = button("Stop AP", new View.OnClickListener() {
+            public void onClick(View v) {
+                wifiAp.setEnabled("", "", false);
+                phase("Stopping hotspot…");
+            }
+        });
+        Button wifiRpt = button("Wi-Fi report", new View.OnClickListener() {
+            public void onClick(View v) { logWifiReport(); }
+        });
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.leftMargin = dp(8);
+        apRow.addView(startAp, blp);
+        apRow.addView(stopAp, blp);
+        apRow.addView(wifiRpt, blp);
+        root.addView(apRow);
+        apStatus = text(14, MUTED, "Wi-Fi AP: (not read yet)");
+        apStatus.setPadding(0, 0, 0, dp(4));
+        root.addView(apStatus);
 
         LinearLayout mid = new LinearLayout(this);
         mid.setOrientation(LinearLayout.HORIZONTAL);
@@ -345,8 +397,13 @@ public final class MainActivity extends Activity {
                     rebuildFound();
                 } });
             }
+            public void onPasskey(final BluetoothDevice device, final int key, final String variant) {
+                // Already on the main thread (pairing broadcast). Show immediately.
+                showPasskey(device, key, variant);
+            }
             public void onBonded(final BluetoothDevice device, final boolean initiatedHere) {
                 ui.post(new Runnable() { public void run() {
+                    dismissPasskey();
                     log.add("Pairing result: BONDED  " + (device == null ? "" : Devices.describe(device)));
                     phase("Bonded");
                     refreshAdapter(false);
@@ -371,6 +428,7 @@ public final class MainActivity extends Activity {
             }
             public void onBondFailed(final BluetoothDevice device, final String reason) {
                 ui.post(new Runnable() { public void run() {
+                    dismissPasskey();
                     log.add("Pairing result: FAILED  "
                             + (device == null ? "" : Devices.describe(device) + "  ")
                             + reason);
@@ -634,6 +692,93 @@ public final class MainActivity extends Activity {
             refreshLog();
             toast("Export failed: " + e.getMessage());
         }
+    }
+
+    // ---------- wifi + passkey ----------
+
+    private WifiAp.Listener wifiListener() {
+        return new WifiAp.Listener() {
+            public void onLine(String line) { log.add(line); refreshLog(); }
+            public void onStatus(String status) {
+                if (apStatus != null) apStatus.setText(status);
+            }
+            public void onDone(boolean ok, String summary) {
+                phase(ok ? "Hotspot OK" : "Hotspot failed");
+                if (apStatus != null) apStatus.setText(summary);
+                toast(summary);
+            }
+        };
+    }
+
+    private void logWifiReport() {
+        log.add("=== Wi-Fi / AP report ===");
+        String r = wifiAp.report();
+        for (String line : r.split("\n")) log.add(line);
+        if (apStatus != null) apStatus.setText(wifiAp.shortStatus());
+        refreshLog();
+        toast("Wi-Fi report written to the log");
+    }
+
+    private void showPasskey(BluetoothDevice device, int key, String variant) {
+        String code = Pairing.formatPasskey(key);
+        String who = device == null ? "(unknown device)" : Devices.describe(device);
+        log.add("Showing passkey confirm UI: " + code + "  variant=" + variant + "  " + who);
+        refreshLog();
+        phase("Confirm " + code);
+        dismissPasskey();
+        TextView tv = new TextView(this);
+        tv.setText("This device wants to pair using numeric confirmation:\n\n"
+                + who + "\n\nConfirm this code:\n");
+        tv.setTextColor(Color.WHITE);
+        tv.setTextSize(18);
+        tv.setPadding(dp(16), dp(12), dp(16), dp(4));
+        TextView big = new TextView(this);
+        big.setText(key >= 0 ? code : "(no key in the request)");
+        big.setTextColor(ACCENT);
+        big.setTextSize(48);
+        big.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        big.setGravity(Gravity.CENTER);
+        big.setPadding(dp(16), dp(8), dp(16), dp(8));
+        TextView foot = new TextView(this);
+        foot.setText("The app is also confirming this automatically (including a root / privileged path if the normal API returns false). If a car Bluetooth prompt appears with the same number, tap Confirm there too.");
+        foot.setTextColor(MUTED);
+        foot.setTextSize(15);
+        foot.setPadding(dp(16), dp(4), dp(16), dp(8));
+        LinearLayout box = column();
+        box.addView(tv);
+        box.addView(big);
+        box.addView(foot);
+        ScrollView sc = new ScrollView(this);
+        sc.addView(box);
+        passkeyDialog = new AlertDialog.Builder(this)
+                .setTitle("Confirm passkey")
+                .setView(sc)
+                .setPositiveButton("OK", null)
+                .setCancelable(true)
+                .create();
+        try { passkeyDialog.show(); } catch (Throwable t) {
+            log.add("passkey dialog failed: " + AdapterInfo.err(t));
+        }
+    }
+
+    private void dismissPasskey() {
+        try { if (passkeyDialog != null && passkeyDialog.isShowing()) passkeyDialog.dismiss(); }
+        catch (Throwable ignored) { }
+        passkeyDialog = null;
+    }
+
+    private EditText field(String value, String hint, int inputType) {
+        EditText e = new EditText(this);
+        e.setText(value);
+        e.setHint(hint);
+        e.setHintTextColor(MUTED);
+        e.setTextColor(Color.WHITE);
+        e.setTextSize(16);
+        e.setSingleLine(true);
+        e.setInputType(inputType);
+        e.setBackgroundColor(0xFF2A3340);
+        e.setPadding(dp(10), dp(8), dp(10), dp(8));
+        return e;
     }
 
     // ---------- helpers ----------

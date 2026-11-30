@@ -5,19 +5,19 @@ Source for two NEMESIS packages for Hyundai / Kia / Genesis Gen5W (S5W_M) head u
 | Package | Folder | NEMESIS id | Android package | Version |
 |---|---|---|---|---|
 | [HU Gauges](hu-gauges/) | `hu-gauges/` | `nathan.headunit-gauges` | `com.nathan.hugauges` | 0.10 |
-| [BT Scanner](bt-scanner/) | `bt-scanner/` | `nathan.bt-scanner` | `com.nathan.btscanner` | 0.2 |
+| [BT Scanner](bt-scanner/) | `bt-scanner/` | `nathan.bt-scanner` | `com.nathan.btscanner` | 0.3 |
 
 ## What they do
 
 **HU Gauges** shows live gauges, a graph, CSV logging, a timer and a dyno page on the head unit using only signals the unit already receives from the car. No OBD dongle is required. It is read-only: it does not write to CAN, send diagnostics, or flash anything.
 
-**BT Scanner** is a one-screen Bluetooth probe for the Gen5W unit. It reports what classic discovery, BLE, pairing, SPP and GATT the head unit actually allows, can pair a classic device such as an OBDLink MX+ from the head unit (PIN 1234), and can export a timestamped log (including to a USB stick). It does not write to the car.
+**BT Scanner** is a one-screen Bluetooth and Wi-Fi AP probe for the Gen5W unit. It reports what classic discovery, BLE, pairing, SPP and GATT the head unit actually allows, can pair a classic device such as an OBDLink MX+ from the head unit (including numeric passkey confirmation and root fallbacks), can start or stop a Wi-Fi hotspot, and can export a timestamped log (including to a USB stick). It does not write to the car.
 
 ## Install via USB / NEMESIS
 
 NEMESIS must already be installed on the head unit.
 
-1. Build the USB zip with each folder's `build.sh`, or use a pre-built `HU-Gauges-USB-0.10.zip` / `BT-Scanner-USB-0.2.zip`.
+1. Build the USB zip with each folder's `build.sh`, or use a pre-built `HU-Gauges-USB-0.10.zip` / `BT-Scanner-USB-0.3.zip`.
 2. Format a USB stick as FAT32 or exFAT and leave it empty.
 3. Unzip the USB archive to the **root** of the stick so `NEMESIS.data` and `packages/` are at the top level, not inside a folder.
 4. Plug the stick into the head unit and install the package through NEMESIS (USB install). After testing, uninstall from NEMESIS to confirm the unit returns to how it was.

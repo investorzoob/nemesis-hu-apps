@@ -30,6 +30,7 @@ final class Pairing {
         void onBonded(BluetoothDevice device, boolean initiatedHere);
         void onBondFailed(BluetoothDevice device, String reason);
         void onBondChanged();
+        void onPasskey(BluetoothDevice device, int key, String variant);
     }
 
     private final Context ctx;
@@ -73,6 +74,7 @@ final class Pairing {
         }
         ctx.registerReceiver(rx, f);
         line("Pairing receiver registered (default PIN " + DEFAULT_PIN + ")");
+        line("IBluetooth TRANSACTION fields: " + RootBt.stubTransactions());
     }
 
     void stop() {
@@ -170,7 +172,7 @@ final class Pairing {
             try { reason = i.getIntExtra("android.bluetooth.device.extra.REASON", -1); } catch (Throwable ignored) { }
             line("BOND_STATE_CHANGED  " + dev
                     + "  " + Devices.bondName(prev) + " → " + Devices.bondName(st)
-                    + (reason >= 0 ? "  reason=" + reason : "")
+                    + (reason >= 0 ? "  reason=" + unbondReason(reason) : "")
                     + "  extras=" + extras(i));
             if (listener != null) listener.onBondChanged();
             String addr = d == null ? null : Devices.address(d);
@@ -182,7 +184,7 @@ final class Pairing {
             } else if (st == BluetoothDevice.BOND_NONE && prev == BluetoothDevice.BOND_BONDING) {
                 h.removeCallbacks(bondTimeout);
                 String why = "bond failed (bonding → unbonded"
-                        + (reason >= 0 ? ", reason=" + reason : "") + ")";
+                        + (reason >= 0 ? ", " + unbondReason(reason) : "") + ")";
                 if (ours) pendingAddr = null;
                 if (listener != null && d != null) listener.onBondFailed(d, why);
             }
@@ -237,34 +239,35 @@ final class Pairing {
             line("PAIRING_REQUEST has no device; cannot setPin");
             return;
         }
+        if (isConfirmVariant(variant) || variant < 0) {
+            if (listener != null) listener.onPasskey(d, key, variantName(variant));
+        }
+
         boolean handled = false;
         String how;
         if (isPinVariant(variant)) {
             handled = callSetPin(d);
             how = "setPin(\"" + pin + "\")=" + handled;
             if (!handled) {
-                boolean conf = callSetConfirmation(d, true);
-                how += ", setPairingConfirmation(true)=" + conf;
+                boolean conf = confirmWithFallback(d, key);
+                how += ", confirmWithFallback=" + conf;
                 handled = conf;
             }
         } else if (isPasskeyEntry(variant)) {
-            handled = callSetPasskey(d);
-            how = "setPasskey(" + pin + ")=" + handled;
+            handled = callSetPasskeyValue(d, key >= 0 ? key : -1);
+            how = "setPasskey(" + (key >= 0 ? key : pin) + ")=" + handled;
             if (!handled) {
                 handled = callSetPin(d);
                 how += ", setPin=" + handled;
             }
         } else if (isConfirmVariant(variant) || variant < 0) {
-            handled = callSetConfirmation(d, true);
-            how = "setPairingConfirmation(true)=" + handled;
-            boolean p = callSetPin(d);
-            how += ", setPin=" + p;
-            handled = handled || p;
+            handled = confirmWithFallback(d, key);
+            how = "confirmWithFallback=" + handled;
         } else {
+            boolean c = confirmWithFallback(d, key);
             boolean p = callSetPin(d);
-            boolean c = callSetConfirmation(d, true);
-            handled = p || c;
-            how = "unknown variant: setPin=" + p + " setPairingConfirmation=" + c;
+            handled = c || p;
+            how = "unknown variant: confirmWithFallback=" + c + " setPin=" + p;
         }
         line("PAIRING_REQUEST handled=" + handled + "  " + how);
         if (handled) {
@@ -275,6 +278,64 @@ final class Pairing {
                 line("abortBroadcast failed: " + AdapterInfo.err(t));
             }
         }
+    }
+
+    /** setPairingConfirmation(true), then privileged IBluetooth / su / app_process fallbacks. */
+    private boolean confirmWithFallback(final BluetoothDevice d, final int key) {
+        line("confirming passkey" + (key >= 0 ? " " + formatPasskey(key) : "")
+                + "  uid=" + android.os.Process.myUid()
+                + "  BLUETOOTH_PRIVILEGED=" + Privilege.perm(ctx, "android.permission.BLUETOOTH_PRIVILEGED"));
+        boolean ok = callSetConfirmation(d, true);
+        if (ok) return true;
+        if (key >= 0) {
+            boolean pk = callSetPasskeyValue(d, key);
+            line("setPasskey(" + formatPasskey(key) + ") as extra confirm attempt=" + pk);
+            if (pk) return true;
+        }
+        line("setPairingConfirmation returned false — trying in-process IBluetooth, then root/shell in the background");
+        RootBt.Log log = new RootBt.Log() {
+            public void line(String s) { Pairing.this.line(s); }
+        };
+        boolean priv = RootBt.confirmInProcess(d, true, log);
+        line("in-process IBluetooth confirm returned " + priv);
+        if (priv) return true;
+        final BluetoothDevice dev = d;
+        final int passkey = key;
+        new Thread(new Runnable() {
+            public void run() {
+                RootBt.Log bg = new RootBt.Log() {
+                    public void line(String s) { Pairing.this.line(s); }
+                };
+                boolean shell = RootBt.confirmViaShell(ctx, dev, true, passkey, bg);
+                line("root/shell confirm returned " + shell);
+            }
+        }, "root-confirm").start();
+        return false;
+    }
+
+    static String formatPasskey(int key) {
+        if (key < 0) return "?";
+        String s = String.valueOf(key);
+        while (s.length() < 6) s = "0" + s;
+        return s;
+    }
+
+    static String unbondReason(int r) {
+        String name;
+        switch (r) {
+            case 0: name = "NONE"; break;
+            case 1: name = "AUTH_FAILED"; break;
+            case 2: name = "AUTH_REJECTED"; break;
+            case 3: name = "AUTH_CANCELED"; break;
+            case 4: name = "REMOTE_DEVICE_DOWN"; break;
+            case 5: name = "DISCOVERY_IN_PROGRESS"; break;
+            case 6: name = "AUTH_TIMEOUT"; break;
+            case 7: name = "REPEATED_ATTEMPTS"; break;
+            case 8: name = "REMOTE_AUTH_CANCELED"; break;
+            case 9: name = "REMOVED"; break;
+            default: name = "unknown"; break;
+        }
+        return r + " (" + name + ")";
     }
 
     private boolean isPinVariant(int v) {
@@ -343,10 +404,18 @@ final class Pairing {
             line("PIN is not numeric; setPasskey skipped");
             return false;
         }
+        return callSetPasskeyValue(d, key);
+    }
+
+    private boolean callSetPasskeyValue(BluetoothDevice d, int key) {
+        if (key < 0) {
+            try { key = Integer.parseInt(pin); }
+            catch (Throwable t) { return false; }
+        }
         Object r = invoke(d, "setPasskey", new Class[] { int.class }, new Object[] { Integer.valueOf(key) });
-        if (Boolean.TRUE.equals(r)) { line("reflection setPasskey(" + key + ") returned true"); return true; }
-        if (r instanceof Throwable) line("reflection setPasskey failed: " + AdapterInfo.err((Throwable) r));
-        else line("reflection setPasskey returned " + r);
+        if (Boolean.TRUE.equals(r)) { line("reflection setPasskey(" + formatPasskey(key) + ") returned true"); return true; }
+        if (r instanceof Throwable) line("reflection setPasskey(" + formatPasskey(key) + ") failed: " + AdapterInfo.err((Throwable) r));
+        else line("reflection setPasskey(" + formatPasskey(key) + ") returned " + r);
         return false;
     }
 
