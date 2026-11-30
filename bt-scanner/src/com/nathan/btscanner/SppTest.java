@@ -37,6 +37,8 @@ final class SppTest {
         BluetoothDevice d;
         try { d = a.getRemoteDevice(address); }
         catch (Throwable t) { l.onDone(false, "getRemoteDevice failed: " + AdapterInfo.err(t)); return; }
+        l.onLine("device " + Devices.describe(d) + "  — waiting 1.5s after cancelDiscovery before connect");
+        sleep(1500);
 
         String[] names = { "secure createRfcommSocketToServiceRecord",
                 "insecure createInsecureRfcommSocketToServiceRecord",
@@ -46,6 +48,10 @@ final class SppTest {
         String used = null;
         StringBuilder attempts = new StringBuilder();
         for (int i = 0; i < 3; i++) {
+            if (i > 0) {
+                l.onLine("waiting 2s before next SPP method…");
+                sleep(2000);
+            }
             l.onLine("SPP try " + (i + 1) + "/3: " + names[i] + " …");
             BluetoothSocket s = null;
             try {
@@ -107,6 +113,10 @@ final class SppTest {
             }
         }
         throw new Exception("timeout on " + cmd + " (got: " + fmt(sb.toString()) + ")");
+    }
+
+    private static void sleep(long ms) {
+        try { Thread.sleep(ms); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
     }
 
     static String fmt(String s) {

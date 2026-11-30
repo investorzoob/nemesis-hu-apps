@@ -5,7 +5,7 @@ import android.bluetooth.BluetoothDevice;
 
 import java.util.Locale;
 
-/** Labels for BluetoothDevice name, type and class. */
+/** Labels for BluetoothDevice name, type, class and bond state. */
 final class Devices {
     private Devices() { }
 
@@ -19,6 +19,28 @@ final class Devices {
 
     static String address(BluetoothDevice d) {
         try { return d.getAddress(); } catch (Throwable t) { return "?"; }
+    }
+
+    static int bondState(BluetoothDevice d) {
+        try { return d.getBondState(); } catch (Throwable t) { return BluetoothDevice.BOND_NONE; }
+    }
+
+    static boolean isBonded(BluetoothDevice d) {
+        return bondState(d) == BluetoothDevice.BOND_BONDED;
+    }
+
+    static boolean isLeOnly(BluetoothDevice d) {
+        try { return d.getType() == BluetoothDevice.DEVICE_TYPE_LE; } catch (Throwable t) { return false; }
+    }
+
+    static String bondName(BluetoothDevice d) { return bondName(bondState(d)); }
+
+    static String bondName(int s) {
+        if (s == BluetoothDevice.BOND_BONDED) return "bonded";
+        if (s == BluetoothDevice.BOND_BONDING) return "bonding";
+        if (s == BluetoothDevice.BOND_NONE) return "unbonded";
+        if (s == BluetoothDevice.ERROR) return "error";
+        return "bond " + s;
     }
 
     static String typeName(BluetoothDevice d, boolean leHint) {
@@ -87,8 +109,12 @@ final class Devices {
         if (s.contains("obdlink") || s.contains("obdii") || s.contains("obd-") || s.equals("obdii") || s.contains("elm327") || s.contains("vgate"))
             return "  ← OBD adapter";
         if (s.contains("dragy")) return "  ← Dragy";
-        if (s.contains("jb4") || s.contains("connect kit") || s.contains("bmw" ) && s.contains("jb")) return "  ← JB4 kit";
+        if (s.contains("jb4") || s.contains("connect kit") || (s.contains("bmw") && s.contains("jb"))) return "  ← JB4 kit";
         return "";
+    }
+
+    static String describe(BluetoothDevice d) {
+        return name(d) + "  " + address(d) + "  " + typeName(d, false) + "  ·  " + bondName(d);
     }
 
     static String line(BluetoothDevice d, int rssi, boolean leHint) {
@@ -96,6 +122,7 @@ final class Devices {
         String n = name(d);
         return n + "  " + address(d) + "  " + typeName(d, leHint)
                 + (cls.length() > 0 ? "  ·  " + cls : "")
+                + "  ·  " + bondName(d)
                 + (rssi != 0 ? "  " + rssi + " dBm" : "")
                 + hint(n);
     }

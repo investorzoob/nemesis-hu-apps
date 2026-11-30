@@ -10,11 +10,15 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -33,11 +37,15 @@ public final class MainActivity extends Activity {
     private ClassicScan classic;
     private BleScan18 ble18;
     private Object ble21; // BleScan21, only constructed if the class exists
+    private Pairing pairing;
+    private EditText pinField;
     private TextView adapterView, pairedView, foundView, logView, phaseView;
     private LinearLayout pairedBox, foundBox;
     private ScrollView logScroll;
     private final Map<String, BluetoothDevice> known = new LinkedHashMap<String, BluetoothDevice>();
     private final Map<String, String> foundLines = new LinkedHashMap<String, String>();
+    private final Map<String, Integer> foundRssi = new LinkedHashMap<String, Integer>();
+    private final Map<String, Boolean> foundLeHint = new LinkedHashMap<String, Boolean>();
     private boolean busyTest;
 
     @Override protected void onCreate(Bundle b) {
@@ -46,8 +54,11 @@ public final class MainActivity extends Activity {
         log.attach(this);
         classic = new ClassicScan(this);
         ble18 = new BleScan18(this);
+        pairing = new Pairing(this);
+        pairing.setListener(pairingListener());
         setContentView(build());
-        log.add("BT Scanner 0.1 started");
+        pairing.start();
+        log.add("BT Scanner 0.2 started");
         log.add("API " + Build.VERSION.SDK_INT + "  " + Build.MANUFACTURER + " " + Build.MODEL);
         refreshAdapter(true);
     }
@@ -56,6 +67,7 @@ public final class MainActivity extends Activity {
         try { if (classic != null) classic.stop(classicListener()); } catch (Throwable ignored) { }
         try { if (ble18 != null) ble18.stop(ble18Listener()); } catch (Throwable ignored) { }
         stopBle21();
+        try { if (pairing != null) pairing.stop(); } catch (Throwable ignored) { }
         super.onDestroy();
     }
 
@@ -70,7 +82,7 @@ public final class MainActivity extends Activity {
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = text(22, ACCENT, "BT Scanner");
+        TextView title = text(22, ACCENT, "BT Scanner 0.2");
         title.setTypeface(Typeface.DEFAULT_BOLD);
         top.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         phaseView = text(16, WARN, "");
@@ -80,7 +92,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout buttons = new LinearLayout(this);
         buttons.setOrientation(LinearLayout.HORIZONTAL);
-        buttons.setPadding(0, dp(6), 0, dp(6));
+        buttons.setPadding(0, dp(6), 0, dp(4));
         addBtn(buttons, "Refresh", new View.OnClickListener() { public void onClick(View v) { refreshAdapter(true); } });
         addBtn(buttons, "Classic scan", new View.OnClickListener() { public void onClick(View v) { scanClassic(); } });
         addBtn(buttons, "BLE startLeScan", new View.OnClickListener() { public void onClick(View v) { scanBle18(); } });
@@ -88,6 +100,39 @@ public final class MainActivity extends Activity {
         addBtn(buttons, "Stop scans", new View.OnClickListener() { public void onClick(View v) { stopScans(); } });
         addBtn(buttons, "Export log", new View.OnClickListener() { public void onClick(View v) { exportLog(); } });
         root.addView(buttons);
+
+        LinearLayout pinRow = new LinearLayout(this);
+        pinRow.setOrientation(LinearLayout.HORIZONTAL);
+        pinRow.setGravity(Gravity.CENTER_VERTICAL);
+        pinRow.setPadding(0, 0, 0, dp(6));
+        TextView pinLabel = text(16, Color.WHITE, "Pairing PIN");
+        pinLabel.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        pinLabel.setPadding(0, 0, dp(10), 0);
+        pinRow.addView(pinLabel);
+        pinField = new EditText(this);
+        pinField.setText(Pairing.DEFAULT_PIN);
+        pinField.setHint("1234");
+        pinField.setHintTextColor(MUTED);
+        pinField.setTextColor(Color.WHITE);
+        pinField.setTextSize(18);
+        pinField.setSingleLine(true);
+        pinField.setInputType(InputType.TYPE_CLASS_NUMBER);
+        pinField.setBackgroundColor(0xFF2A3340);
+        pinField.setPadding(dp(10), dp(8), dp(10), dp(8));
+        pinField.setMinWidth(dp(140));
+        pinField.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int st, int c, int a) { }
+            public void onTextChanged(CharSequence s, int st, int b, int c) { }
+            public void afterTextChanged(Editable s) {
+                if (pairing != null) pairing.setPin(s == null ? "" : s.toString());
+            }
+        });
+        LinearLayout.LayoutParams pinLp = new LinearLayout.LayoutParams(dp(160), ViewGroup.LayoutParams.WRAP_CONTENT);
+        pinRow.addView(pinField, pinLp);
+        TextView pinHint = text(14, MUTED, "  Used when you tap Pair. OBDLink MX+ default is 1234.");
+        pinHint.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        pinRow.addView(pinHint);
+        root.addView(pinRow);
 
         LinearLayout mid = new LinearLayout(this);
         mid.setOrientation(LinearLayout.HORIZONTAL);
@@ -108,7 +153,7 @@ public final class MainActivity extends Activity {
         midCol.addView(cardScroll(pairedBox), lp(1f));
 
         LinearLayout right = column();
-        right.addView(section("Discovered  (tap to test)"));
+        right.addView(section("Discovered  (tap to test, or Pair)"));
         foundBox = column();
         foundView = text(15, MUTED, "No scan yet.");
         foundBox.addView(foundView);
@@ -193,12 +238,24 @@ public final class MainActivity extends Activity {
         }
         for (Map.Entry<String, String> e : foundLines.entrySet()) {
             BluetoothDevice d = known.get(e.getKey());
-            if (d != null) foundBox.addView(deviceRow(d, e.getValue(), true));
-            else foundBox.addView(text(15, Color.WHITE, e.getValue()));
+            if (d != null) {
+                int rssi = foundRssi.containsKey(e.getKey()) ? foundRssi.get(e.getKey()).intValue() : 0;
+                boolean le = foundLeHint.containsKey(e.getKey()) && foundLeHint.get(e.getKey()).booleanValue();
+                foundBox.addView(deviceRow(d, Devices.line(d, rssi, le), true));
+            } else {
+                foundBox.addView(text(15, Color.WHITE, e.getValue()));
+            }
         }
     }
 
     private View deviceRow(final BluetoothDevice d, String line, boolean discovered) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowLp.bottomMargin = dp(6);
+        row.setLayoutParams(rowLp);
+
         Button b = new Button(this);
         b.setAllCaps(false);
         b.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
@@ -206,15 +263,30 @@ public final class MainActivity extends Activity {
         b.setTextColor(Color.WHITE);
         b.setBackgroundColor(discovered ? 0xFF243044 : 0xFF222A33);
         b.setMinHeight(dp(56));
-        b.setPadding(dp(12), dp(8), dp(12), dp(8));
+        b.setPadding(dp(12), dp(8), dp(8), dp(8));
         b.setText(line);
         b.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { pickTest(d); }
         });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(6);
-        b.setLayoutParams(lp);
-        return b;
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        bLp.rightMargin = dp(6);
+        row.addView(b, bLp);
+
+        boolean bonded = Devices.isBonded(d);
+        boolean bonding = Devices.bondState(d) == BluetoothDevice.BOND_BONDING;
+        Button pair = new Button(this);
+        pair.setAllCaps(false);
+        pair.setTextSize(15);
+        pair.setText(bonding ? "Bonding…" : (bonded ? "Re-pair" : "Pair"));
+        pair.setTextColor(bonded ? OK : Color.WHITE);
+        pair.setMinHeight(dp(56));
+        pair.setMinWidth(dp(96));
+        pair.setEnabled(!bonding);
+        pair.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { startPair(d); }
+        });
+        row.addView(pair, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return row;
     }
 
     private void pickTest(final BluetoothDevice d) {
@@ -222,14 +294,98 @@ public final class MainActivity extends Activity {
         final String title = Devices.name(d) + "  " + addr;
         new AlertDialog.Builder(this)
                 .setTitle(title)
-                .setItems(new CharSequence[] { "Test SPP connect (ATZ / ATI / ATRV)", "Test GATT connect (list services)", "Cancel" },
+                .setItems(new CharSequence[] {
+                        "Test SPP connect (ATZ / ATI / ATRV)",
+                        "Test GATT connect (list services)",
+                        Devices.isBonded(d) ? "Re-pair (createBond)" : "Pair (createBond)",
+                        "Cancel" },
                         new DialogInterface.OnClickListener() {
                             public void onClick(DialogInterface dialog, int which) {
                                 if (which == 0) testSpp(d, addr);
                                 else if (which == 1) testGatt(d, addr);
+                                else if (which == 2) startPair(d);
                             }
                         })
                 .show();
+    }
+
+    private void startPair(final BluetoothDevice d) {
+        if (busyTest) { toast("A connect test is already running"); return; }
+        if (pairing != null && pinField != null) pairing.setPin(pinField.getText().toString());
+        if (Devices.isLeOnly(d)) {
+            new AlertDialog.Builder(this)
+                    .setTitle("LE-only address")
+                    .setMessage(Devices.describe(d)
+                            + "\n\nThis looks like a Bluetooth Low Energy address. createBond may still be attempted, but classic SPP will almost certainly fail on it.")
+                    .setPositiveButton("Pair anyway", new DialogInterface.OnClickListener() {
+                        public void onClick(DialogInterface dialog, int which) { doPair(d); }
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+            return;
+        }
+        doPair(d);
+    }
+
+    private void doPair(BluetoothDevice d) {
+        stopScans();
+        phase("Pairing…");
+        refreshLog();
+        pairing.pair(d);
+    }
+
+    private Pairing.Listener pairingListener() {
+        return new Pairing.Listener() {
+            public void onLine(final String line) {
+                ui.post(new Runnable() { public void run() { log.add(line); refreshLog(); } });
+            }
+            public void onBondChanged() {
+                ui.post(new Runnable() { public void run() {
+                    refreshAdapter(false);
+                    rebuildFound();
+                } });
+            }
+            public void onBonded(final BluetoothDevice device, final boolean initiatedHere) {
+                ui.post(new Runnable() { public void run() {
+                    log.add("Pairing result: BONDED  " + (device == null ? "" : Devices.describe(device)));
+                    phase("Bonded");
+                    refreshAdapter(false);
+                    rebuildFound();
+                    refreshLog();
+                    if (!initiatedHere || device == null) return;
+                    if (Devices.isLeOnly(device)) {
+                        toast("Bonded, but this address is LE-only — SPP is unlikely to work");
+                        return;
+                    }
+                    new AlertDialog.Builder(MainActivity.this)
+                            .setTitle("Bonded")
+                            .setMessage("Bonded to " + Devices.describe(device) + "\n\nTest SPP connect now?")
+                            .setPositiveButton("Test SPP", new DialogInterface.OnClickListener() {
+                                public void onClick(DialogInterface dialog, int which) {
+                                    testSpp(device, Devices.address(device));
+                                }
+                            })
+                            .setNegativeButton("Not now", null)
+                            .show();
+                } });
+            }
+            public void onBondFailed(final BluetoothDevice device, final String reason) {
+                ui.post(new Runnable() { public void run() {
+                    log.add("Pairing result: FAILED  "
+                            + (device == null ? "" : Devices.describe(device) + "  ")
+                            + reason);
+                    phase("Pairing failed");
+                    refreshAdapter(false);
+                    rebuildFound();
+                    refreshLog();
+                    new AlertDialog.Builder(MainActivity.this)
+                            .setTitle("Pairing failed")
+                            .setMessage(reason)
+                            .setPositiveButton("OK", null)
+                            .show();
+                } });
+            }
+        };
     }
 
     // ---------- scans ----------
@@ -237,6 +393,8 @@ public final class MainActivity extends Activity {
     private void scanClassic() {
         stopScans();
         foundLines.clear();
+        foundRssi.clear();
+        foundLeHint.clear();
         rebuildFound();
         log.add("=== Classic discovery (startDiscovery) ===");
         phase("Classic scan…");
@@ -248,8 +406,11 @@ public final class MainActivity extends Activity {
         return new ClassicScan.Listener() {
             public void onPhase(String phase) { log.add(phase); phase(phase); refreshLog(); }
             public void onFound(BluetoothDevice d, int rssi, String line) {
-                known.put(Devices.address(d), d);
-                foundLines.put(Devices.address(d), line);
+                String addr = Devices.address(d);
+                known.put(addr, d);
+                foundLines.put(addr, line);
+                foundRssi.put(addr, Integer.valueOf(rssi));
+                foundLeHint.put(addr, Boolean.FALSE);
                 log.add("FOUND  " + line);
                 rebuildFound();
                 refreshLog();
@@ -280,9 +441,11 @@ public final class MainActivity extends Activity {
         return new BleScan18.Listener() {
             public void onPhase(String phase) { log.add(phase); phase(phase); refreshLog(); }
             public void onFound(BluetoothDevice d, int rssi, String line) {
-                known.put(Devices.address(d), d);
-                if (!foundLines.containsKey(Devices.address(d))) foundLines.put(Devices.address(d), line);
-                else foundLines.put(Devices.address(d), line);
+                String addr = Devices.address(d);
+                known.put(addr, d);
+                foundLines.put(addr, line);
+                foundRssi.put(addr, Integer.valueOf(rssi));
+                foundLeHint.put(addr, Boolean.TRUE);
                 log.add("LE  " + line);
                 rebuildFound();
                 refreshLog();
@@ -299,10 +462,11 @@ public final class MainActivity extends Activity {
     private void scanBle21() {
         stopScans();
         log.add("=== BLE BluetoothLeScanner (API 21+) ===");
+        phase("BLE Scanner 21+…");
+        refreshLog();
         if (!hasLeScannerClass()) {
-            String msg = "BluetoothLeScanner class is NOT present on this runtime (API "
-                    + Build.VERSION.SDK_INT + "). This path is skipped; use startLeScan on API 18-20.";
-            log.add(msg);
+            log.add("BluetoothLeScanner class is NOT present on this runtime (API "
+                    + Build.VERSION.SDK_INT + "). This path is skipped; use startLeScan on API 18-20.");
             phase("BLE Scanner 21+ not present");
             refreshLog();
             return;
@@ -310,13 +474,14 @@ public final class MainActivity extends Activity {
         try {
             Class<?> bridge = Class.forName("com.nathan.btscanner.Ble21Bridge");
             if (ble21 == null) ble21 = bridge.getMethod("create", android.content.Context.class).invoke(null, this);
-            phase("BLE Scanner 21+…");
-            refreshLog();
             ScanHooks hooks = new ScanHooks() {
                 public void onPhase(String phase) { log.add(phase); phase(phase); refreshLog(); }
                 public void onFound(BluetoothDevice d, int rssi, String line) {
-                    known.put(Devices.address(d), d);
-                    foundLines.put(Devices.address(d), line);
+                    String addr = Devices.address(d);
+                    known.put(addr, d);
+                    foundLines.put(addr, line);
+                    foundRssi.put(addr, Integer.valueOf(rssi));
+                    foundLeHint.put(addr, Boolean.TRUE);
                     log.add("LE21  " + line);
                     rebuildFound();
                     refreshLog();
@@ -359,11 +524,41 @@ public final class MainActivity extends Activity {
 
     // ---------- connect tests ----------
 
-    private void testSpp(BluetoothDevice d, String addr) {
+    private void testSpp(final BluetoothDevice d, final String addr) {
+        if (busyTest) { toast("A connect test is already running"); return; }
+        String warn = null;
+        if (Devices.isLeOnly(d)) {
+            warn = Devices.describe(d)
+                    + " looks like a BLE-only address. SPP uses classic RFCOMM, so this test is almost certain to fail.\n\nProceed anyway?";
+        } else if (!Devices.isBonded(d)) {
+            warn = Devices.describe(d)
+                    + " is not paired. On this head unit, SPP is likely to fail until you Pair it first (PIN defaults to 1234).\n\nPair first, or proceed with SPP anyway?";
+        }
+        if (warn != null) {
+            final boolean unbonded = !Devices.isBonded(d) && !Devices.isLeOnly(d);
+            AlertDialog.Builder b = new AlertDialog.Builder(this)
+                    .setTitle(Devices.isLeOnly(d) ? "LE-only address" : "Not paired")
+                    .setMessage(warn)
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Proceed anyway", new DialogInterface.OnClickListener() {
+                        public void onClick(DialogInterface dialog, int which) { startSpp(d, addr); }
+                    });
+            if (unbonded) {
+                b.setNeutralButton("Pair first", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface dialog, int which) { startPair(d); }
+                });
+            }
+            b.show();
+            return;
+        }
+        startSpp(d, addr);
+    }
+
+    private void startSpp(BluetoothDevice d, String addr) {
         if (busyTest) { toast("A connect test is already running"); return; }
         busyTest = true;
         stopScans();
-        log.add("=== Test SPP connect  " + Devices.name(d) + "  " + addr + " ===");
+        log.add("=== Test SPP connect  " + Devices.describe(d) + " ===");
         phase("SPP connecting…");
         refreshLog();
         SppTest.run(this, addr, new SppTest.Listener() {
@@ -390,7 +585,7 @@ public final class MainActivity extends Activity {
         if (busyTest) { toast("A connect test is already running"); return; }
         busyTest = true;
         stopScans();
-        log.add("=== Test GATT connect  " + Devices.name(d) + "  " + addr + " ===");
+        log.add("=== Test GATT connect  " + Devices.describe(d) + " ===");
         phase("GATT connecting…");
         refreshLog();
         GattTest.run(this, addr, new GattTest.Listener() {

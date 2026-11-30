@@ -80,6 +80,14 @@ final class AdapterInfo {
             try {
                 java.util.Set<BluetoothDevice> bonded = a.getBondedDevices();
                 sb.append("Paired (bonded) devices: ").append(bonded == null ? 0 : bonded.size()).append('\n');
+                if (bonded != null) {
+                    for (BluetoothDevice d : bonded) {
+                        sb.append("  - ").append(Devices.describe(d));
+                        String cls = Devices.className(d);
+                        if (cls.length() > 0) sb.append("  ·  ").append(cls);
+                        sb.append(Devices.hint(Devices.name(d))).append('\n');
+                    }
+                }
             } catch (Throwable t) {
                 sb.append("Paired list: blocked (").append(err(t)).append(")\n");
             }
