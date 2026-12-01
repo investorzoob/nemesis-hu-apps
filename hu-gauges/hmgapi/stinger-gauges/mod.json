@@ -1,0 +1,47 @@
+{
+  "id": "stinger-gauges",
+  "name": "Stinger HU Gauges (app + menu tile)",
+  "version": "1.0.0",
+  "hmgapi": ">=1.1.0",
+  "authors": [
+    "Zubie"
+  ],
+  "license": "GPL-3.0",
+  "description": "Installs the Stinger HU Gauges app and adds its all-apps tile and star key action. Not with the plain NEMESIS app package.",
+  "conflicts": [
+    "stinger-gauges-shortcut"
+  ],
+  "apps": [
+    {
+      "apk": "app/StingerGauges.apk",
+      "package": "com.zubie.stingergauges"
+    }
+  ],
+  "provides": {
+    "launcher": [
+      {
+        "id": "gauges",
+        "title": "Stinger Gauges",
+        "package": "com.zubie.stingergauges",
+        "class": ".MainActivity",
+        "icon": "icons/icon.png",
+        "icon_night": "icons/icon_night.png",
+        "icon_disabled": "icons/icon_disabled.png",
+        "icon_disabled_night": "icons/icon_disabled_night.png"
+      }
+    ],
+    "star_key": [
+      {
+        "id": "open",
+        "title": "Open Stinger Gauges",
+        "activity": {
+          "package": "com.zubie.stingergauges",
+          "class": ".MainActivity"
+        }
+      }
+    ]
+  },
+  "nemesis_conflicts": [
+    "zubie.stinger-hu-gauges"
+  ]
+}
