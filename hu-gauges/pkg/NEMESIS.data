@@ -1,12 +1,12 @@
 [nemesis]
 version=1.2
-id=nathan.headunit-gauges
-name=HU Gauges
+id=zubie.stinger-hu-gauges
+name=Stinger HU Gauges
 type=application
 package-version=0.10
 favicon=favicon.png
 short-desc="Gauges, logging, timer and dyno from the car's own data, no OBD"
-detailed-desc="G70 analog-cluster and OBD Gauges JB4-style dials, Street/G70 OEM/Drag/Cruise/OEM+ layouts, optional HMG-API app-menu tile and star key, touch lock, graph, logs, timer, dyno and self-test. Head-unit signals only; no CAN writes."
+detailed-desc="Stinger gauges: chrome-bezel and JB4-style dials, Street/Stinger OEM/Drag/Cruise/OEM+ layouts, touch lock, graph, logs, timer, dyno and self-test. Head-unit signals only; no CAN writes. RPM and boost are not available from this head unit."
 os=any
 models=any
 depends=""
@@ -15,6 +15,6 @@ preuninstall=scripts/preun.sh
 [app.0]
 kind=apk
 path=app/HUGauges.apk
-package=com.nathan.hugauges
-component=com.nathan.hugauges/.MainActivity
+package=com.zubie.stingergauges
+component=com.zubie.stingergauges/.MainActivity
 uid=root

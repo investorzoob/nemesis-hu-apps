@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.nathan.hugauges"
+    package="com.zubie.stingergauges"
     android:versionCode="10"
     android:versionName="0.10">
     <uses-sdk android:minSdkVersion="19" android:targetSdkVersion="19" />
@@ -30,13 +30,13 @@
         </activity>
         <activity android:name=".NPerformanceActivity"
             android:exported="true"
-            android:label="G70 Performance"
+            android:label="Stinger Performance"
             android:screenOrientation="landscape"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:theme="@android:style/Theme.Holo.NoActionBar"/>
         <activity android:name=".NCustomActivity"
             android:exported="true"
-            android:label="G70 Custom"
+            android:label="Stinger Custom"
             android:screenOrientation="landscape"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:theme="@android:style/Theme.Holo.NoActionBar"/>

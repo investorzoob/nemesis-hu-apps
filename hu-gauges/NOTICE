@@ -1,0 +1,26 @@
+Stinger HU Gauges
+
+This is a Kia Stinger adaptation of HU Gauges
+(from https://github.com/nathanflippi-rgb/nemesis-hu-apps)
+Copyright (C) 2026 Nathan Flippo
+
+The Stinger-specific modifications in this tree are part of the same
+GPL-3.0 work and are intended for a 2022 Kia Stinger Gen5W head unit.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+The Quantico font in assets/fonts is licensed under the SIL Open Font
+License (see assets/fonts/Quantico-OFL.txt).
+
+The app icon is a generic gauge graphic from the upstream project, not a
+Kia or Genesis trademark. The original splash photograph (a G70 and a
+Stinger with visible brand badges) was replaced in this adaptation with a
+neutral text card. Chrome-bezel dial styles are the upstream look,
+relabeled; they are not official Stinger cluster artwork.
+
+This build is signed with a new local key (CN=Stinger HU Gauges). It cannot
+update an install of the original HU Gauges package, which uses a different
+application id and signer.
