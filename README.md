@@ -36,3 +36,7 @@ Do not commit keystores, passwords, APKs, or signing keys.
 
 - **HU Gauges** is licensed under the GNU General Public License v3.0. See [hu-gauges/LICENSE](hu-gauges/LICENSE).
 - **BT Scanner** is licensed under the MIT License. See [bt-scanner/LICENSE](bt-scanner/LICENSE).
+
+## Stinger version (branch `stinger`)
+
+The `stinger` branch of this fork carries a Kia Stinger (2022, Gen5W) adaptation of HU Gauges (`com.zubie.stingergauges`, NEMESIS id `zubie.stinger-hu-gauges`) in `hu-gauges/`, plus HMG-API menu-tile mods in `hu-gauges/hmgapi/`. See [hu-gauges/README.md](hu-gauges/README.md#stinger-version). `main` stays in step with upstream.
