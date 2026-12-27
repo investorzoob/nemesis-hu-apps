@@ -68,7 +68,8 @@ public final class Hub {
         }
         filesDir = c.getApplicationContext().getFilesDir();
         logger.init(c);
-        GpsSpeed.start(c);
+        CarPower.init(c);
+        if (!CarPower.asleep) GpsSpeed.start(c);
         if (source == null) source = demo ? new DemoSource() : new VehicleSource(c);
         if (thread != null && thread.isAlive()) return;
         running = true;
@@ -125,8 +126,11 @@ public final class Hub {
             try { Events.feedLive(t, v); } catch (Throwable ignored) { }
             try { dyno.feed(t, mph, v[Sig.PEDAL], v[Sig.OUTTEMP]); } catch (Throwable ignored) { }
             try { ThemeSwap.check(v[Sig.DMODE], s.ok[Sig.DMODE], start); } catch (Throwable ignored) { }
+            // v0.11: let the head unit and the car sleep after ignition off (see CarPower)
+            CarPower.feed(s.ok[Sig.SPEED] || s.ok[Sig.GEAR] || s.ok[Sig.ODO], v[Sig.SPEED]);
+            if (CarPower.asleep && logger.recording()) logger.stop();
             long sleep = period - (System.currentTimeMillis() - start);
-            if (sleep > 0) try { Thread.sleep(sleep); } catch (InterruptedException ignored) { }
+            try { CarPower.pause(sleep); } catch (InterruptedException ignored) { }
         }
     }
 

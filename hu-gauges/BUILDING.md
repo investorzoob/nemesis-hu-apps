@@ -28,6 +28,6 @@ keytool -genkeypair -keystore "$STINGER_GAUGES_KEYSTORE" -alias "$STINGER_GAUGES
 
 Outputs (under `STINGER_GAUGES_OUT`):
 
-- `StingerGauges-0.10.apk`
-- `zubie.stinger-hu-gauges-0.10.zip` (NEMESIS store package)
-- `Stinger-HU-Gauges-USB-0.10.zip` (`NEMESIS.data` at the stick root, package under `packages/`)
+- `StingerGauges-0.11.apk`
+- `zubie.stinger-hu-gauges-0.11.zip` (NEMESIS store package)
+- `Stinger-HU-Gauges-USB-0.11.zip` (`NEMESIS.data` at the stick root, package under `packages/`)

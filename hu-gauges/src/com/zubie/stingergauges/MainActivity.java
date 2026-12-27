@@ -144,6 +144,8 @@ public final class MainActivity extends Activity {
         splash = null;
     } };
 
+    @Override protected void onStart() { super.onStart(); CarPower.visible(true); }
+    @Override protected void onStop() { CarPower.visible(false); super.onStop(); }
     @Override protected void onResume() { super.onResume(); ui.post(tick); }
     @Override protected void onPause() { super.onPause(); ui.removeCallbacks(tick); }
 
@@ -896,7 +898,8 @@ public final class MainActivity extends Activity {
     private void refreshSelfTest() {
         Source s = Hub.source;
         stServices.setText("Source: " + (s == null ? "-" : s.name()) + "\n" + (s == null ? "" : s.services())
-                + "\nPolls/s: " + Hub.pollsLastSec + " (target " + Hub.hz + ")");
+                + "\nPolls/s: " + Hub.pollsLastSec + " (target " + Hub.hz + ")"
+                + "\nPolling: " + CarPower.state());
         long now = System.currentTimeMillis();
         stTheme.setText(ThemeSwap.status());
         if (stExtras != null) stExtras.setText(Hub.demo ? "Extra readings: not in demo mode." : VehicleSource.extrasText());
@@ -932,7 +935,7 @@ public final class MainActivity extends Activity {
         }
         StringBuilder b = new StringBuilder("HU Gauges self-test ").append(new Date()).append("\nAndroid ").append(android.os.Build.VERSION.RELEASE)
                 .append(" build ").append(android.os.Build.VERSION.INCREMENTAL).append(" model ").append(android.os.Build.MODEL).append('\n')
-                .append(Hub.source == null ? "" : Hub.source.services()).append("\n\nsignal,source,ok,raw,value,changes_per_s\n");
+                .append(Hub.source == null ? "" : Hub.source.services()).append("\nPolling: ").append(CarPower.state()).append("\n\nsignal,source,ok,raw,value,changes_per_s\n");
         for (int c = 0; c < Sig.COUNT; c++)
             b.append(Sig.CSV[c]).append(',').append(Hub.via[c]).append(',').append(Hub.ok[c]).append(',').append(Hub.raw[c]).append(',')
              .append(Hub.now[c]).append(',').append(Hub.changesLastSec[c]).append('\n');
