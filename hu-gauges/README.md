@@ -26,6 +26,15 @@ The head unit does **not** provide RPM or boost. Those do not appear as live gau
 
 This has **not** been run on a Stinger yet.
 
+## What's new in 0.11 (12V charge, outside temp, sleep after ignition off)
+
+- **Sleeps after the car is switched off.** Before 0.11 the 20-per-second poll loop and the GPS request ran for as long as the app process lived, ignition off included, which can keep the head unit and the car's modules awake and drain the 12V battery. Now `CarPower` puts polling to sleep when no car signal (speed, gear or odometer) has been readable for 60 s, when the screen is off and the car is not moving for 30 s, when no Stinger Gauges screen is showing and the car is not moving for 2 min, or at system shutdown. While asleep, GPS updates are removed, any drive log is closed, and the car is read once every 10 s only to notice it waking up. Polling comes back at full rate when the car moves, a car signal returns, the screen comes on, or a Stinger Gauges screen opens. Self-test shows the state on the **Polling:** line, and the saved report includes it.
+- **12V charge says why it is missing.** `hscan.getBatSoc` is the battery sensor's state of charge (a percentage), not a voltage. After the battery is disconnected the sensor reports an invalid value until it relearns, which needs the car to sleep undisturbed for several hours. 0.10 dropped out-of-range values silently and showed "not found"; 0.11 shows the rejected raw value in the Raw column and the reason in the Source column (for example `hscan.getBatSoc - invalid 255 (battery sensor not learned?)`), or what the head unit service threw.
+- **Outside temp says why it is missing**, and tries `DATC.getAmbientTempC` (already on the allowlist, never called before) before the hscan fallbacks.
+- **Extra readings** now list `hscan.getBatSoc`, and a getter that returns nothing shows why (`no such getter on this firmware`, `threw RemoteException: …`) instead of only "no value".
+- Still read-only toward the car: no new getters beyond the allowlist, nothing sent to the car. Drive-mode listener unchanged (it only receives pushes).
+- **Not run on the car yet.** To confirm the battery-drain part, measure the parked current draw with a clamp meter on the battery negative cable, car locked for 30 min, with 0.10 installed and then with 0.11.
+
 ## Package ids
 
 - Android application id: `com.zubie.stingergauges`
@@ -49,7 +58,7 @@ Wheelbase default is 2.906 m (114.4 in). Units are mph and °F. Cd 0.30 is publi
 
 ## Install
 
-NEMESIS is required (`S5W_M`, firmware 250818 or later). Park, unzip `Stinger-HU-Gauges-USB-0.10.zip` so `NEMESIS.data` and `packages/` are on the USB root, plug in after the nav screen is up, and confirm install. Or use the combined Stinger Cockpit bundle zip (`type=list`) and install both packages from the Package Store.
+NEMESIS is required (`S5W_M`, firmware 250818 or later). Park, unzip `Stinger-HU-Gauges-USB-0.11.zip` so `NEMESIS.data` and `packages/` are on the USB root, plug in after the nav screen is up, and confirm install. Or use the combined Stinger Cockpit bundle zip (`type=list`) and install both packages from the Package Store.
 
 This build uses a **new local key** (`CN=Stinger HU Gauges`). It cannot update the original HU Gauges app. Uninstall that first if it is present, then install this package with `type=install`.
 

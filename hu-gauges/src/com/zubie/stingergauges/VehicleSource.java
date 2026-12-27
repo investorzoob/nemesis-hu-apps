@@ -96,9 +96,19 @@ public final class VehicleSource implements Source {
         try { return Class.forName(cls).getMethod("getInstance", Context.class).invoke(null, app); } catch (Throwable t) { return null; }
     }
 
+    /** Why the latest {@link #call} returned null (service missing, no such getter, or what the service threw). */
+    static volatile String lastFail = "";
+
+    static String why(Throwable t) {
+        if (t instanceof java.lang.reflect.InvocationTargetException && t.getCause() != null) t = t.getCause();
+        String m = t.getMessage();
+        if (m != null && m.length() > 60) m = m.substring(0, 60) + "…";
+        return t.getClass().getSimpleName() + (m == null || m.isEmpty() ? "" : ": " + m);
+    }
+
     /** The single gate for every car-service call. */
     static Object call(Object target, String name, Object... args) {
-        if (target == null) return null;
+        if (target == null) { lastFail = "service missing"; return null; }
         if (!ALLOWED.contains(name)) throw new SecurityException("not an allowed getter: " + name);
         String lower = name.toLowerCase();
         for (String p : FORBIDDEN_PREFIX) if (lower.startsWith(p)) throw new SecurityException("forbidden: " + name);
@@ -113,9 +123,12 @@ public final class VehicleSource implements Source {
                     if (pt[i] == byte.class && a[i] instanceof Number) a[i] = ((Number) a[i]).byteValue();
                     else if (pt[i] == int.class && a[i] instanceof Number) a[i] = ((Number) a[i]).intValue();
                 }
-                return m.invoke(target, a);
+                Object r = m.invoke(target, a);
+                lastFail = r == null ? "returned null" : "";
+                return r;
             }
-        } catch (Throwable ignored) { }
+            lastFail = "no such getter on this firmware";
+        } catch (Throwable t) { lastFail = (t instanceof SecurityException ? "" : "threw ") + why(t); }
         return null;
     }
 
@@ -130,6 +143,14 @@ public final class VehicleSource implements Source {
         s.val[ch] = scaled;
         s.ok[ch] = true;
         s.via[ch] = via;
+    }
+
+    /** v0.11: leave the channel as NO DATA but say why in Self-test (Source column) and show the raw value it rejected. */
+    private static void miss(Sample s, int ch, Object raw, String via, String reason) {
+        Double v = num(raw);
+        s.raw[ch] = v == null ? Double.NaN : v;
+        s.ok[ch] = false;
+        s.via[ch] = via + " - " + reason;
     }
 
     @Override public void poll(Sample s, Calib cal) {
@@ -160,8 +181,12 @@ public final class VehicleSource implements Source {
             r = call(hscan, "getSasAngleVal"); v = num(r);
             if (v != null) put(s, Sig.STEER, r, "hscan.getSasAngleVal", v);
         }
+        // 12V charge is the battery sensor's (IBS) state of charge, not a voltage. The sensor loses it when the
+        // battery is disconnected and reports an invalid value until it relearns during a long, quiet sleep of the car.
         r = call(hscan, "getBatSoc"); v = num(r);
         if (v != null && v >= 0 && v <= 100) put(s, Sig.BAT12, r, "hscan.getBatSoc", v);
+        else if (v != null) miss(s, Sig.BAT12, r, "hscan.getBatSoc", "invalid " + v.longValue() + " (battery sensor not learned?)");
+        else miss(s, Sig.BAT12, null, "hscan.getBatSoc", lastFail);
         r = call(hscan, "getOdometer", 0); v = num(r);
         if (v != null && v > 0) put(s, Sig.ODO, r, "hscan.getOdometer(0)", v * Sig.KMH_TO_MPH);
         // Gear: hscan raw nibble, P from the system service
@@ -177,15 +202,19 @@ public final class VehicleSource implements Source {
         if (dm >= 0) put(s, Sig.DMODE, dm, "BCM listener onDriveModeChanged", dm);
         double g = GpsSpeed.fresh();
         if (!Double.isNaN(g)) put(s, Sig.GPS, g, "Android GPS (head unit nav)", g);
+        // Outside temp: try each source; if none answers, Self-test names the first source and why it failed.
+        String tFail;
         r = call(datc, "getAmbientTempF"); v = num(r);
-        if (v != null && v > -60 && v < 160) put(s, Sig.OUTTEMP, r, "DATC.getAmbientTempF", v);
-        else if ((v = num(r = call(hscan, "getTemperatureF"))) != null && v > -40 && v < 140 && v != 0) put(s, Sig.OUTTEMP, r, "hscan.getTemperatureF", v);
-        else if ((v = num(r = call(hscan, "getTemperatureC"))) != null && v > -40 && v < 60 && v != 0) put(s, Sig.OUTTEMP, r, "hscan.getTemperatureC x1.8+32", v * 1.8 + 32);
-        else {
-            Object st = call(datc, "getDatcStatus");
-            r = call(st, "getAmbientTempF"); v = num(r);
-            if (v != null && v > -60 && v < 160) put(s, Sig.OUTTEMP, r, "DatcStatus.getAmbientTempF", v);
-        }
+        tFail = "DATC.getAmbientTempF: " + (v != null ? "out of range " + v : lastFail);
+        if (v != null && v > -60 && v < 160) { put(s, Sig.OUTTEMP, r, "DATC.getAmbientTempF", v); return; }
+        r = call(datc, "getAmbientTempC"); v = num(r);
+        if (v != null && v > -50 && v < 70) { put(s, Sig.OUTTEMP, r, "DATC.getAmbientTempC x1.8+32", v * 1.8 + 32); return; }
+        if ((v = num(r = call(hscan, "getTemperatureF"))) != null && v > -40 && v < 140 && v != 0) { put(s, Sig.OUTTEMP, r, "hscan.getTemperatureF", v); return; }
+        if ((v = num(r = call(hscan, "getTemperatureC"))) != null && v > -40 && v < 60 && v != 0) { put(s, Sig.OUTTEMP, r, "hscan.getTemperatureC x1.8+32", v * 1.8 + 32); return; }
+        Object st = call(datc, "getDatcStatus");
+        r = call(st, "getAmbientTempF"); v = num(r);
+        if (v != null && v > -60 && v < 160) { put(s, Sig.OUTTEMP, r, "DatcStatus.getAmbientTempF", v); return; }
+        miss(s, Sig.OUTTEMP, null, "no source", tFail);
     }
 
     /** Raw value of system.getEPBStatus that means "applied" (learned in Settings > Calibration; v0.4 assumed 2). */
@@ -193,6 +222,7 @@ public final class VehicleSource implements Source {
 
     // ---- v0.6 extra readings: candidates found by the probe, shown raw in Self-test so their meaning can be mapped ----
     static final String[][] EXTRAS = {
+            { "hscan", "getBatSoc", "12V charge (battery sensor)" },
             { "hscan", "getTemperatureF", "Temperature F (outside?)" },
             { "hscan", "getTemperatureC", "Temperature C (outside?)" },
             { "hscan", "getTeperatureUnit", "Temperature unit" },
@@ -221,7 +251,7 @@ public final class VehicleSource implements Source {
         for (int i = 0; i < EXTRAS.length; i++) {
             Object t = EXTRAS[i][0].equals("hscan") ? hscan : system;
             String val;
-            try { Object r = call(t, EXTRAS[i][1]); val = r == null ? (t == null ? "service missing" : "no value") : String.valueOf(r); }
+            try { Object r = call(t, EXTRAS[i][1]); val = r == null ? (t == null ? "service missing" : "no value (" + lastFail + ")") : String.valueOf(r); }
             catch (SecurityException e) { val = "refused: " + e.getMessage(); }
             catch (Throwable e) { val = "error " + e.getClass().getSimpleName(); }
             if (extraFirst[i] == null) extraFirst[i] = val;

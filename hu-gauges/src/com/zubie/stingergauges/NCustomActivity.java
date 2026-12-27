@@ -28,6 +28,8 @@ public class NCustomActivity extends Activity {
         screen = new Screen(this);
         setContentView(screen);
     }
+    @Override protected void onStart() { super.onStart(); CarPower.visible(true); }
+    @Override protected void onStop() { CarPower.visible(false); super.onStop(); }
     @Override protected void onResume() { super.onResume(); h.post(tick); }
     @Override protected void onPause() { h.removeCallbacks(tick); super.onPause(); }
 

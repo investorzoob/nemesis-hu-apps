@@ -20,11 +20,12 @@ final class GpsSpeed {
     static volatile int fixes;
     static volatile String status = "off";
     private static LocationListener l;
+    private static LocationManager lm;
 
     static synchronized void start(Context c) {
         if (l != null) return;
         try {
-            LocationManager lm = (LocationManager) c.getApplicationContext().getSystemService(Context.LOCATION_SERVICE);
+            lm = (LocationManager) c.getApplicationContext().getSystemService(Context.LOCATION_SERVICE);
             if (lm == null || lm.getProvider(LocationManager.GPS_PROVIDER) == null) { status = "no GPS provider"; return; }
             l = new LocationListener() {
                 public void onLocationChanged(Location loc) {
@@ -37,6 +38,15 @@ final class GpsSpeed {
             lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 0, 0, l, Looper.getMainLooper());
             status = "waiting for fix";
         } catch (Throwable t) { status = "unavailable: " + t.getClass().getSimpleName(); l = null; }
+    }
+
+    /** Stop GPS updates (car off). The GPS engine stays on for as long as an app holds a request. */
+    static synchronized void stop() {
+        if (l == null) return;
+        try { if (lm != null) lm.removeUpdates(l); } catch (Throwable ignored) { }
+        l = null;
+        mph = Double.NaN;
+        status = "paused (car off)";
     }
 
     /** Latest GPS speed if the fix is under 2.5 s old, else NaN. */
