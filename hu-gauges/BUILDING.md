@@ -26,8 +26,14 @@ keytool -genkeypair -keystore "$STINGER_GAUGES_KEYSTORE" -alias "$STINGER_GAUGES
 ./build.sh
 ```
 
+Host checks for the outside-temp and 12V rules (no Android SDK needed):
+
+```sh
+javac -d /tmp/sg-test tests/SignalRulesTest.java && java -cp /tmp/sg-test SignalRulesTest
+```
+
 Outputs (under `STINGER_GAUGES_OUT`):
 
-- `StingerGauges-0.11.apk`
-- `zubie.stinger-hu-gauges-0.11.zip` (NEMESIS store package)
-- `Stinger-HU-Gauges-USB-0.11.zip` (`NEMESIS.data` at the stick root, package under `packages/`)
+- `StingerGauges-0.12.apk`
+- `zubie.stinger-hu-gauges-0.12.zip` (NEMESIS store package)
+- `Stinger-HU-Gauges-USB-0.12.zip` (`NEMESIS.data` at the stick root, package under `packages/`)

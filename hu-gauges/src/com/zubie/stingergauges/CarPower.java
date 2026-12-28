@@ -81,8 +81,8 @@ final class CarPower {
         if (sleep == asleep) { if (sleep) why = reason; return; }
         asleep = sleep;
         why = sleep ? reason : "awake";
-        if (sleep) { asleepSince = System.currentTimeMillis(); GpsSpeed.stop(); }
-        else if (app != null) GpsSpeed.start(app);
+        if (sleep) { asleepSince = System.currentTimeMillis(); GpsSpeed.stop(); DatcOutsideTemp.pause(); }
+        else if (app != null) { GpsSpeed.start(app); DatcOutsideTemp.resume(); }
     }
 
     /** Wake the poll loop early (screen on, a screen of the app opened). */

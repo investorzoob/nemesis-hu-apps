@@ -9,8 +9,7 @@ This `stinger` branch of the fork adds the Kia Stinger (2022, Gen5W) adaptation 
 - New Android id `com.zubie.stingergauges` (sources in `src/com/zubie/stingergauges`) and NEMESIS id `zubie.stinger-hu-gauges`, so it installs next to the original instead of replacing it. App name: **Stinger Gauges**.
 - Stinger layouts and profiles (a "Stinger OEM" layout, 2.5T RWD dyno profile) and Stinger performance/custom pages.
 - Signed with the v1 SHA-1 scheme the KitKat head unit needs (`BUILDING.md`); signing keys are never committed.
-- Still read-only toward the car, and not run on a Stinger yet.
-- The Stinger splash image (`res/drawable-nodpi/splash.jpg`) is **not** on this branch (a binary file the push tool could not carry); the upstream splash is used until it is added.
+- Still read-only toward the car. 0.11 was run on the Stinger; 0.12 still needs an in-car check of outside temp and 12V charge.
 
 **Install options** (park first; NEMESIS must already be installed)
 
@@ -20,11 +19,19 @@ This `stinger` branch of the fork adds the Kia Stinger (2022, Gen5W) adaptation 
 
 Gauges, a live graph, CSV logging, a performance timer and a physics dyno for a **2022 Kia Stinger** Gen5W head unit (Android 4.4 / API 19, 1920×720). It is a fork of [HU Gauges](https://github.com/nathanflippi-rgb/nemesis-hu-apps/tree/main/hu-gauges), retargeted so it does not overwrite the original `com.nathan.hugauges` package.
 
-**Read-only toward the car.** Every call to a car service goes through one allowlist gate (`VehicleSource.call`), plus one passive drive-mode listener (`BcmDriveMode`). The gate only allows getter names. The app never writes to CAN, never sends diagnostics and never flashes anything.
+**Read-only toward the car.** Every call to a car service goes through one allowlist gate (`VehicleSource.call`), plus passive drive-mode (`BcmDriveMode`) and climate (`DatcOutsideTemp`) listeners. The gate only allows getter names. The app never writes to CAN, never sends diagnostics and never flashes anything.
 
 The head unit does **not** provide RPM or boost. Those do not appear as live gauges. Demo mode and the dyno rpm axis (if you enter a gear) are estimates only.
 
-This has **not** been run on a Stinger yet.
+0.11 was run on the Stinger (Self-test: outside temp and 12V charge NO DATA). 0.12 still needs that in-car check.
+
+## What's new in 0.12 (outside temp from the climate listener, 12V SoC from BCM)
+
+Live 0.11 on the Stinger: outside temp and 12V charge still showed NO DATA. `dumpsys com.hkmc.micom.datc` had outside temp (`mAmbientTempF: 59.0`); `DATCManager` on this firmware has no `getAmbientTempF/C` getter. `hscan.getBatSoc` stayed invalid (`-1`, dumpsys `mBatterySoc: 255`) after the car sat undisturbed for over 4 hours.
+
+- **Outside temp** is taken from the climate service's push: `DATCManager.addDATCListener` → `onDatcStatus` → `DatcStatus.getAmbientTempF/C`, and `addTemperatureListener` → `onOuterTempChanged` / `onAllTemperatureChanged`. Listeners are built with a Java dynamic proxy (no HKMC SDK jar). If a listener type is a class rather than an interface, the same `DatcStatus` is read from an `IDATCListener` binder, with transaction codes looked up by name. Existing getter and hscan fallbacks stay. Listeners are removed when the car sleeps or the source is closed, and registered again on wake.
+- **12V charge** still tries `hscan.getBatSoc` first, then BCM `getBatSoc_M`, `getSocStatus`, and `getBatSocSegment` when the value is 0–100. Self-test Extra readings now show those BCM getters plus `hscan.getBATSNSRState` / `Invalid` / `Error`, so it is visible whether body control has a level or the gateway is sending none.
+- Still read-only: listener registration only receives pushes; new names on the allowlist are getters.
 
 ## What's new in 0.11 (12V charge, outside temp, sleep after ignition off)
 
@@ -58,7 +65,7 @@ Wheelbase default is 2.906 m (114.4 in). Units are mph and °F. Cd 0.30 is publi
 
 ## Install
 
-NEMESIS is required (`S5W_M`, firmware 250818 or later). Park, unzip `Stinger-HU-Gauges-USB-0.11.zip` so `NEMESIS.data` and `packages/` are on the USB root, plug in after the nav screen is up, and confirm install. Or use the combined Stinger Cockpit bundle zip (`type=list`) and install both packages from the Package Store.
+NEMESIS is required (`S5W_M`, firmware 250818 or later). Park, unzip `Stinger-HU-Gauges-USB-0.12.zip` so `NEMESIS.data` and `packages/` are on the USB root, plug in after the nav screen is up, and confirm install. Or use the combined Stinger Cockpit bundle zip (`type=list`) and install both packages from the Package Store.
 
 This build uses a **new local key** (`CN=Stinger HU Gauges`). It cannot update the original HU Gauges app. Uninstall that first if it is present, then install this package with `type=install`.
 
