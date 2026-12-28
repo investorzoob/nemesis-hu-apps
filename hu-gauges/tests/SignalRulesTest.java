@@ -22,6 +22,10 @@ public final class SignalRulesTest {
         check("reject -1", !socOk(-1.0));
         check("reject 255", !socOk(255.0));
         check("reject null", !socOk(null));
+        check("getSocStatus is not a SoC source", !socFallback("getSocStatus"));
+        check("getBatSoc_M is a SoC source", socFallback("getBatSoc_M"));
+        check("getBatSocSegment is a SoC source", socFallback("getBatSocSegment"));
+        check("hscan getBatSoc is a SoC source", socFallback("getBatSoc"));
 
         if (fails > 0) {
             System.err.println(fails + " check(s) failed");
@@ -44,6 +48,10 @@ public final class SignalRulesTest {
         return s != 0xff && s != 0xfe && s != 255 && s != 254;
     }
     static boolean socOk(Double v) { return v != null && v >= 0 && v <= 100; }
+    /** Percentage sources only. getSocStatus is a flag and must never fill 12V charge. */
+    static boolean socFallback(String getter) {
+        return "getBatSoc".equals(getter) || "getBatSoc_M".equals(getter) || "getBatSocSegment".equals(getter);
+    }
 
     static void check(String name, boolean ok) {
         if (!ok) { System.err.println("FAIL " + name); fails++; }

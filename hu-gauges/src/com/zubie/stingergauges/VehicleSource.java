@@ -227,9 +227,10 @@ public final class VehicleSource implements Source {
     /**
      * 12V charge is a state-of-charge percentage, not a voltage. hscan.getBatSoc is the battery
      * sensor; on this Stinger it stayed invalid (-1 / dumpsys 255) after the car sat 4+ hours.
-     * Body control also publishes a level: getBatSoc_M, then getSocStatus (the same order the
-     * telematics stack uses). Extra readings keep the sensor flags so Self-test can show whether
-     * the gateway is sending anything at all.
+     * Body control also publishes a percentage: getBatSoc_M, then getBatSocSegment when the
+     * value is 0–100. getSocStatus is a status flag (0 on this Stinger), not a charge percent,
+     * so it stays in Extra readings only. Extra readings keep the sensor flags so Self-test
+     * can show whether the gateway is sending anything at all.
      */
     private void pollBat12(Sample s) {
         Object r = call(hscan, "getBatSoc");
@@ -246,15 +247,6 @@ public final class VehicleSource implements Source {
             if (socOk(m)) { put(s, Sig.BAT12, r, "IBCMService.getBatSoc_M", m); return; }
         }
         String mWhy = m != null ? String.valueOf(m.longValue()) : lastFail;
-        r = call(bcmT, "getSocStatus");
-        Double st = num(r);
-        if (socOk(st)) { put(s, Sig.BAT12, r, "BCM.getSocStatus", st); return; }
-        if (bcmT == bcm && bcmSvc != null) {
-            r = call(bcmSvc, "getSocStatus");
-            st = num(r);
-            if (socOk(st)) { put(s, Sig.BAT12, r, "IBCMService.getSocStatus", st); return; }
-        }
-        String stWhy = st != null ? String.valueOf(st.longValue()) : lastFail;
         r = call(bcmT, "getBatSocSegment");
         Double seg = num(r);
         if (socOk(seg)) { put(s, Sig.BAT12, r, "BCM.getBatSocSegment", seg); return; }
@@ -263,8 +255,9 @@ public final class VehicleSource implements Source {
             seg = num(r);
             if (socOk(seg)) { put(s, Sig.BAT12, r, "IBCMService.getBatSocSegment", seg); return; }
         }
+        String segWhy = seg != null ? String.valueOf(seg.longValue()) : lastFail;
         miss(s, Sig.BAT12, v != null ? v : m, "hscan.getBatSoc",
-                hscanWhy + "; BCM.getBatSoc_M=" + mWhy + "; BCM.getSocStatus=" + stWhy);
+                hscanWhy + "; BCM.getBatSoc_M=" + mWhy + "; BCM.getBatSocSegment=" + segWhy);
     }
 
     static boolean socOk(Double v) { return v != null && v >= 0 && v <= 100; }
@@ -304,7 +297,7 @@ public final class VehicleSource implements Source {
     static final String[][] EXTRAS = {
             { "hscan", "getBatSoc", "12V charge (battery sensor)" },
             { "bcm", "getBatSoc_M", "12V charge (BCM getBatSoc_M)" },
-            { "bcm", "getSocStatus", "12V charge (BCM getSocStatus)" },
+            { "bcm", "getSocStatus", "12V SoC status flag (not %)" },
             { "bcm", "getBatSocSegment", "12V charge (BCM segment)" },
             { "hscan", "getBATSNSRState", "12V sensor state" },
             { "hscan", "getBATSNSRInvalid", "12V sensor invalid flag" },
