@@ -15,7 +15,8 @@ import java.util.Set;
  * is not on the getter allowlist. No CAN writes, no diagnostics, no OBD.
  *
  * Drive mode is NOT read with BCM getDriveMode(): that "getter" sends a MICOM command. It comes
- * from a passive listener instead, see {@link BcmDriveMode}.
+ * from a passive listener instead, see {@link BcmDriveMode}. Outside temp on this firmware is a
+ * climate-service push, see {@link DatcOutsideTemp}.
  *
  * Sources (community research, firmware 260507): HMG-API docs/hook-points.md and
  * mod-reference.md, NEMESIS engine_sound VehicleProbe.java, gen5w-BatteryWatchdog TECHNICAL.md.
@@ -27,17 +28,21 @@ public final class VehicleSource implements Source {
             "getCylPrsrVal", "getBatSoc", "getOdometer", "getGearPosition",
             "getGearPStatus", "getEPBStatus", "getParkingBrakeStatus",
             "getSpeed_KMHUnit", "getVehicleSpeed",
-            "getAmbientTempF", "getAmbientTempC", "getDatcStatus", "getPowerStatus",
+            "getAmbientTempF", "getAmbientTempC", "getAmbientTempStateF", "getAmbientTempStateC",
+            "getDatcStatus", "getPowerStatus",
             // v0.6, found by the in-car probe (hscan and system service getters with no arguments, value-returning)
             "getTemperatureF", "getTemperatureC", "getTeperatureUnit", "getTempDisplyStatus",
             "getLongAccelVal", "getSasSpdVal", "getVehicleMovement", "getEngineRunningTime", "getCarInfoEnginRunTime",
             "getFuelLevel", "getFuelDispLvl", "getIndividualDriveMode", "getAdditionalDriveModeStatus", "getTerrainMode",
+            // v0.12: 12V SoC fallbacks and battery-sensor flags (read-only getters)
+            "getBatSoc_M", "getBatSocSegment", "getSocStatus",
+            "getBATSNSRError", "getBATSNSRInvalid", "getBATSNSRState",
             "asInterface", "getService", "getInstance"));
     /** Belt and braces: never, even if someone edits the allowlist. */
     static final String[] FORBIDDEN_PREFIX = { "set", "request", "req", "reset", "send", "write", "clear" };
 
     private final Context app;
-    private Object hscan, system, bcm, vim, datc, power;
+    private Object hscan, system, bcm, bcmSvc, vim, datc, power;
     private long lastLookup;
     private final StringBuilder status = new StringBuilder();
 
@@ -48,7 +53,7 @@ public final class VehicleSource implements Source {
     static Object[][] managers() {
         VehicleSource v = last;
         if (v == null) return null;
-        return new Object[][] { { "hscan", v.hscan }, { "system", v.system }, { "BCMManager", v.bcm }, { "VehicleInfoManager", v.vim }, { "DATC", v.datc }, { "power", v.power } };
+        return new Object[][] { { "hscan", v.hscan }, { "system", v.system }, { "BCMManager", v.bcm }, { "IBCMService", v.bcmSvc }, { "VehicleInfoManager", v.vim }, { "DATC", v.datc }, { "power", v.power } };
     }
 
     @Override public String name() { return "Head unit (car services)"; }
@@ -65,17 +70,23 @@ public final class VehicleSource implements Source {
         if (hscan == null) hscan = stub("tm_hscan_service", "com.hkmc.telematics.hscan.tm_interface.ITM_HSCANService$Stub");
         if (system == null) system = stub("com.hkmc.micom.system", "com.hkmc.micom.ISystemService$Stub");
         if (bcm == null) bcm = construct("com.hkmc.bcm.BCMManager");
+        if (bcmSvc == null) bcmSvc = stub("com.hkmc.micom.bcm", "com.hkmc.bcm.IBCMService$Stub");
         if (vim == null) vim = singleton("com.hkmc.VehicleInfoManager");
+        if (datc == null) datc = datcFromVim();
         if (datc == null) datc = construct("com.hkmc.datc.DATCManager");
         if (datc == null) datc = stub("com.hkmc.micom.datc", "com.hkmc.datc.IDATCService$Stub");
         if (power == null) power = construct("com.hkmc.power.MicomPowerManager");
+        if (CarPower.asleep) DatcOutsideTemp.pause();
+        else DatcOutsideTemp.resume();
         status.append("tm_hscan_service: ").append(hscan != null ? "bound" : "missing").append('\n')
               .append("system service: ").append(system != null ? "bound" : "missing").append('\n')
               .append("BCMManager: ").append(bcm != null ? "ok" : "missing").append('\n')
+              .append("IBCMService: ").append(bcmSvc != null ? "bound" : "missing").append('\n')
               .append("VehicleInfoManager: ").append(vim != null ? "ok" : "missing").append('\n')
               .append("climate (DATC): ").append(datc != null ? "ok" : "missing").append('\n')
               .append("power: ").append(power != null ? "ok" : "missing").append('\n')
               .append("drive mode: ").append(BcmDriveMode.status).append('\n')
+              .append("outside temp: ").append(DatcOutsideTemp.status).append('\n')
               .append("GPS: ").append(GpsSpeed.status);
     }
 
@@ -94,6 +105,19 @@ public final class VehicleSource implements Source {
 
     private Object singleton(String cls) {
         try { return Class.forName(cls).getMethod("getInstance", Context.class).invoke(null, app); } catch (Throwable t) { return null; }
+    }
+
+    /** DATCManager from VehicleInfoManager.getService; the Context constructor can leave the service unbound. */
+    private Object datcFromVim() {
+        if (vim == null) return null;
+        try {
+            String name = "datc";
+            try {
+                Object f = Class.forName("com.hkmc.VehicleInfoManager").getField("DATC_SERVICE").get(null);
+                if (f instanceof String && ((String) f).length() > 0) name = (String) f;
+            } catch (Throwable ignored) { }
+            return call(vim, "getService", name);
+        } catch (Throwable t) { return null; }
     }
 
     /** Why the latest {@link #call} returned null (service missing, no such getter, or what the service threw). */
@@ -181,12 +205,7 @@ public final class VehicleSource implements Source {
             r = call(hscan, "getSasAngleVal"); v = num(r);
             if (v != null) put(s, Sig.STEER, r, "hscan.getSasAngleVal", v);
         }
-        // 12V charge is the battery sensor's (IBS) state of charge, not a voltage. The sensor loses it when the
-        // battery is disconnected and reports an invalid value until it relearns during a long, quiet sleep of the car.
-        r = call(hscan, "getBatSoc"); v = num(r);
-        if (v != null && v >= 0 && v <= 100) put(s, Sig.BAT12, r, "hscan.getBatSoc", v);
-        else if (v != null) miss(s, Sig.BAT12, r, "hscan.getBatSoc", "invalid " + v.longValue() + " (battery sensor not learned?)");
-        else miss(s, Sig.BAT12, null, "hscan.getBatSoc", lastFail);
+        pollBat12(s);
         r = call(hscan, "getOdometer", 0); v = num(r);
         if (v != null && v > 0) put(s, Sig.ODO, r, "hscan.getOdometer(0)", v * Sig.KMH_TO_MPH);
         // Gear: hscan raw nibble, P from the system service
@@ -202,19 +221,73 @@ public final class VehicleSource implements Source {
         if (dm >= 0) put(s, Sig.DMODE, dm, "BCM listener onDriveModeChanged", dm);
         double g = GpsSpeed.fresh();
         if (!Double.isNaN(g)) put(s, Sig.GPS, g, "Android GPS (head unit nav)", g);
-        // Outside temp: try each source; if none answers, Self-test names the first source and why it failed.
-        String tFail;
-        r = call(datc, "getAmbientTempF"); v = num(r);
-        tFail = "DATC.getAmbientTempF: " + (v != null ? "out of range " + v : lastFail);
-        if (v != null && v > -60 && v < 160) { put(s, Sig.OUTTEMP, r, "DATC.getAmbientTempF", v); return; }
+        pollOutTemp(s);
+    }
+
+    /**
+     * 12V charge is a state-of-charge percentage, not a voltage. hscan.getBatSoc is the battery
+     * sensor; on this Stinger it stayed invalid (-1 / dumpsys 255) after the car sat 4+ hours.
+     * Body control also publishes a percentage: getBatSoc_M, then getBatSocSegment when the
+     * value is 0–100. getSocStatus is a status flag (0 on this Stinger), not a charge percent,
+     * so it stays in Extra readings only. Extra readings keep the sensor flags so Self-test
+     * can show whether the gateway is sending anything at all.
+     */
+    private void pollBat12(Sample s) {
+        Object r = call(hscan, "getBatSoc");
+        Double v = num(r);
+        if (socOk(v)) { put(s, Sig.BAT12, r, "hscan.getBatSoc", v); return; }
+        String hscanWhy = v != null ? "invalid " + v.longValue() : lastFail;
+        Object bcmT = bcm != null ? bcm : bcmSvc;
+        r = call(bcmT, "getBatSoc_M");
+        Double m = num(r);
+        if (socOk(m)) { put(s, Sig.BAT12, r, "BCM.getBatSoc_M", m); return; }
+        if (bcmT == bcm && bcmSvc != null) {
+            r = call(bcmSvc, "getBatSoc_M");
+            m = num(r);
+            if (socOk(m)) { put(s, Sig.BAT12, r, "IBCMService.getBatSoc_M", m); return; }
+        }
+        String mWhy = m != null ? String.valueOf(m.longValue()) : lastFail;
+        r = call(bcmT, "getBatSocSegment");
+        Double seg = num(r);
+        if (socOk(seg)) { put(s, Sig.BAT12, r, "BCM.getBatSocSegment", seg); return; }
+        if (bcmT == bcm && bcmSvc != null) {
+            r = call(bcmSvc, "getBatSocSegment");
+            seg = num(r);
+            if (socOk(seg)) { put(s, Sig.BAT12, r, "IBCMService.getBatSocSegment", seg); return; }
+        }
+        String segWhy = seg != null ? String.valueOf(seg.longValue()) : lastFail;
+        miss(s, Sig.BAT12, v != null ? v : m, "hscan.getBatSoc",
+                hscanWhy + "; BCM.getBatSoc_M=" + mWhy + "; BCM.getBatSocSegment=" + segWhy);
+    }
+
+    static boolean socOk(Double v) { return v != null && v >= 0 && v <= 100; }
+
+    /**
+     * Outside temp: listener push first (this firmware has no DATC getter), then the older
+     * getter / hscan fallbacks. If none answers, Self-test names the listener and why it failed.
+     */
+    private void pollOutTemp(Sample s) {
+        float live = DatcOutsideTemp.fahrenheit();
+        if (DatcOutsideTemp.ok()) {
+            put(s, Sig.OUTTEMP, DatcOutsideTemp.raw, DatcOutsideTemp.via, live);
+            return;
+        }
+        Object r = call(datc, "getAmbientTempF");
+        Double v = num(r);
+        String tFail = "DATC listener: " + DatcOutsideTemp.status
+                + "; DATC.getAmbientTempF: " + (v != null ? "out of range " + v : lastFail);
+        if (v != null && DatcOutsideTemp.validF(v, null)) { put(s, Sig.OUTTEMP, r, "DATC.getAmbientTempF", v); return; }
         r = call(datc, "getAmbientTempC"); v = num(r);
-        if (v != null && v > -50 && v < 70) { put(s, Sig.OUTTEMP, r, "DATC.getAmbientTempC x1.8+32", v * 1.8 + 32); return; }
+        if (v != null && DatcOutsideTemp.validC(v, null)) { put(s, Sig.OUTTEMP, r, "DATC.getAmbientTempC x1.8+32", v * 1.8 + 32); return; }
         if ((v = num(r = call(hscan, "getTemperatureF"))) != null && v > -40 && v < 140 && v != 0) { put(s, Sig.OUTTEMP, r, "hscan.getTemperatureF", v); return; }
         if ((v = num(r = call(hscan, "getTemperatureC"))) != null && v > -40 && v < 60 && v != 0) { put(s, Sig.OUTTEMP, r, "hscan.getTemperatureC x1.8+32", v * 1.8 + 32); return; }
         Object st = call(datc, "getDatcStatus");
         r = call(st, "getAmbientTempF"); v = num(r);
-        if (v != null && v > -60 && v < 160) { put(s, Sig.OUTTEMP, r, "DatcStatus.getAmbientTempF", v); return; }
-        miss(s, Sig.OUTTEMP, null, "no source", tFail);
+        Integer state = null;
+        Object sr = call(st, "getAmbientTempStateF");
+        if (sr instanceof Number) state = ((Number) sr).intValue();
+        if (v != null && DatcOutsideTemp.validF(v, state)) { put(s, Sig.OUTTEMP, r, "DatcStatus.getAmbientTempF", v); return; }
+        miss(s, Sig.OUTTEMP, DatcOutsideTemp.raw, "no source", tFail);
     }
 
     /** Raw value of system.getEPBStatus that means "applied" (learned in Settings > Calibration; v0.4 assumed 2). */
@@ -223,6 +296,12 @@ public final class VehicleSource implements Source {
     // ---- v0.6 extra readings: candidates found by the probe, shown raw in Self-test so their meaning can be mapped ----
     static final String[][] EXTRAS = {
             { "hscan", "getBatSoc", "12V charge (battery sensor)" },
+            { "bcm", "getBatSoc_M", "12V charge (BCM getBatSoc_M)" },
+            { "bcm", "getSocStatus", "12V SoC status flag (not %)" },
+            { "bcm", "getBatSocSegment", "12V charge (BCM segment)" },
+            { "hscan", "getBATSNSRState", "12V sensor state" },
+            { "hscan", "getBATSNSRInvalid", "12V sensor invalid flag" },
+            { "hscan", "getBATSNSRError", "12V sensor error flag" },
             { "hscan", "getTemperatureF", "Temperature F (outside?)" },
             { "hscan", "getTemperatureC", "Temperature C (outside?)" },
             { "hscan", "getTeperatureUnit", "Temperature unit" },
@@ -249,15 +328,28 @@ public final class VehicleSource implements Source {
         if (now - lastExtras < 500) return;
         lastExtras = now;
         for (int i = 0; i < EXTRAS.length; i++) {
-            Object t = EXTRAS[i][0].equals("hscan") ? hscan : system;
+            Object t = extraTarget(EXTRAS[i][0]);
             String val;
-            try { Object r = call(t, EXTRAS[i][1]); val = r == null ? (t == null ? "service missing" : "no value (" + lastFail + ")") : String.valueOf(r); }
+            try {
+                Object r = call(t, EXTRAS[i][1]);
+                if (r == null && "bcm".equals(EXTRAS[i][0]) && bcmSvc != null && t != bcmSvc) {
+                    r = call(bcmSvc, EXTRAS[i][1]);
+                    t = bcmSvc;
+                }
+                val = r == null ? (t == null ? "service missing" : "no value (" + lastFail + ")") : String.valueOf(r);
+            }
             catch (SecurityException e) { val = "refused: " + e.getMessage(); }
             catch (Throwable e) { val = "error " + e.getClass().getSimpleName(); }
             if (extraFirst[i] == null) extraFirst[i] = val;
             if (extraNow[i] != null && !extraNow[i].equals(val)) extraChanges[i]++;
             extraNow[i] = val;
         }
+    }
+
+    private Object extraTarget(String src) {
+        if ("hscan".equals(src)) return hscan;
+        if ("bcm".equals(src)) return bcm != null ? bcm : bcmSvc;
+        return system;
     }
 
     static String extrasText() {
@@ -268,5 +360,5 @@ public final class VehicleSource implements Source {
         return b.toString();
     }
 
-    @Override public void close() { }
+    @Override public void close() { DatcOutsideTemp.pause(); }
 }

@@ -41,7 +41,7 @@ final class SettingsPage {
             left.addView(b, lp);
             nav.add(b);
         }
-        TextView ro = Ui.text(a, "Read-only: getter calls and one passive drive-mode listener. No OBD, no CAN writes, no ECU programming.", 14, Ui.OK);
+        TextView ro = Ui.text(a, "Read-only: getter calls and passive drive-mode and climate listeners. No OBD, no CAN writes, no ECU programming.", 14, Ui.OK);
         ro.setPadding(dp(6), dp(10), dp(6), 0);
         left.addView(ro);
         ScrollView lsv = new ScrollView(a);

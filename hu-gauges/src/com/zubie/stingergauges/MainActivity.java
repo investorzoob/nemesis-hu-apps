@@ -756,7 +756,7 @@ public final class MainActivity extends Activity {
         stTheme = text("", 15, 0xFFFFC27A);
         stTheme.setPadding(0, dp(6), 0, 0);
         left.addView(stTheme);
-        TextView note = text("Read-only: getter calls plus one passive drive-mode listener; nothing is sent to the car. Move the pedal, brake, wheel and shifter, and change drive modes, to see which signals change.", 14, DIM);
+        TextView note = text("Read-only: getter calls plus passive drive-mode and climate listeners; nothing is sent to the car. Move the pedal, brake, wheel and shifter, and change drive modes, to see which signals change.", 14, DIM);
         note.setPadding(0, dp(8), 0, dp(8));
         left.addView(note);
         LinearLayout pills = new LinearLayout(this);

@@ -69,7 +69,7 @@ public final class Hub {
         filesDir = c.getApplicationContext().getFilesDir();
         logger.init(c);
         CarPower.init(c);
-        if (!CarPower.asleep) GpsSpeed.start(c);
+        if (!CarPower.asleep) { GpsSpeed.start(c); DatcOutsideTemp.start(c); }
         if (source == null) source = demo ? new DemoSource() : new VehicleSource(c);
         if (thread != null && thread.isAlive()) return;
         running = true;
